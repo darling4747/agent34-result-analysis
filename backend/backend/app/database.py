@@ -1,8 +1,12 @@
 """SQLAlchemy engine, session factory, and Base - SQLite (dev) / PostgreSQL (prod)."""
 from __future__ import annotations
+import logging
+from urllib.parse import urlsplit
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
 from .config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -22,13 +26,25 @@ def _get_engine():
             cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
         return eng
-    # PostgreSQL with connection pooling
+    # Detect common Supabase pooler misconfiguration early for clearer logs
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    if host.endswith(".pooler.supabase.com") and parsed.username == "postgres":
+        logger.error(
+            "Invalid Supabase pooler DATABASE_URL: host '%s' requires username "
+            "'postgres.<PROJECT_REF>' instead of 'postgres'. Copy the Session "
+            "pooler URI from Supabase Dashboard -> Connect -> Session pooler "
+            "and URL-encode special characters in the password.",
+            host,
+        )
+
+    # PostgreSQL with connection pooling (sized safely for Supabase Session Pooler)
     return create_engine(
         url,
         pool_pre_ping=True,
-        pool_size=10,
-        max_overflow=20,
-        pool_recycle=3600,
+        pool_size=5,
+        max_overflow=5,
+        pool_recycle=1800,
     )
 
 
@@ -57,8 +73,8 @@ def init_db() -> None:
         is_postgres = engine.dialect.name == "postgresql"
         mfa_cols = [
             ("mfa_enabled", "BOOLEAN DEFAULT FALSE NOT NULL"),
-            ("mfa_secret_encrypted", "VARCHAR(255) NULL"),
-            ("mfa_pending_secret_encrypted", "VARCHAR(255) NULL"),
+            ("mfa_secret_encrypted", "VARCHAR(512) NULL"),
+            ("mfa_pending_secret_encrypted", "VARCHAR(512) NULL"),
             ("mfa_verified_at", "TIMESTAMP WITH TIME ZONE NULL" if is_postgres else "DATETIME NULL"),
             ("mfa_enabled_at", "TIMESTAMP WITH TIME ZONE NULL" if is_postgres else "DATETIME NULL"),
         ]

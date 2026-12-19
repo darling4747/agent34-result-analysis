@@ -4,6 +4,7 @@ import warnings
 from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 import json
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
 class Settings(BaseSettings):
@@ -38,9 +39,23 @@ class Settings(BaseSettings):
     def sqlalchemy_database_url(self) -> str:
         url = self.DATABASE_URL.strip()
         if url.startswith("postgres://"):
-            return "postgresql+psycopg2://" + url[len("postgres://"):]
-        if url.startswith("postgresql://") and not url.startswith("postgresql+psycopg2://"):
-            return "postgresql+psycopg2://" + url[len("postgresql://"):]
+            url = "postgresql+psycopg2://" + url[len("postgres://"):]
+        elif url.startswith("postgresql://") and not url.startswith("postgresql+psycopg2://"):
+            url = "postgresql+psycopg2://" + url[len("postgresql://"):]
+
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        if host.endswith(".supabase.com") or host.endswith(".supabase.co"):
+            query_params = dict(parse_qsl(parsed.query, keep_blank_values=True))
+            if "sslmode" not in query_params:
+                query_params["sslmode"] = "require"
+                url = urlunsplit((
+                    parsed.scheme,
+                    parsed.netloc,
+                    parsed.path,
+                    urlencode(query_params),
+                    parsed.fragment,
+                ))
         return url
 
     @property
