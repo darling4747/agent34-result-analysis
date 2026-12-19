@@ -1,7 +1,7 @@
 """SQLAlchemy engine, session factory, and Base - SQLite (dev) / PostgreSQL (prod)."""
 from __future__ import annotations
 import logging
-from urllib.parse import urlsplit
+from sqlalchemy.engine import make_url
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
 from .config import get_settings
@@ -26,22 +26,21 @@ def _get_engine():
             cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
         return eng
-    # Log sanitized target (never prints password) so deploy logs clearly show what Render parsed
-    parsed = urlsplit(url)
-    host = (parsed.hostname or "").lower()
-    raw_pw = parsed.password or ""
-    print(
-        f"[DB] Connecting -> scheme={parsed.scheme} user={parsed.username} "
-        f"host={parsed.hostname} port={parsed.port} db={parsed.path} "
-        f"query={parsed.query} raw_pw_len={len(raw_pw)} double_encoded={'%25' in raw_pw}",
-        flush=True,
-    )
+    # Parse with SQLAlchemy's URL parser. Avoid logging any part of DATABASE_URL:
+    # it contains credentials, and urllib's .port raises on malformed netlocs.
+    try:
+        parsed = make_url(url)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(
+            "DATABASE_URL is malformed. Set it to a PostgreSQL URL such as "
+            "postgresql://USER:PASSWORD@HOST:5432/DATABASE (URL-encode special "
+            "characters in the password)."
+        ) from exc
+    host = (parsed.host or "").lower()
     if host.endswith(".pooler.supabase.com") and parsed.username == "postgres":
-        print(
-            f"[DB][ERROR] Supabase pooler host '{host}' requires username "
-            f"'postgres.<PROJECT_REF>' instead of 'postgres'. Update DATABASE_URL "
-            f"in your deployment Environment settings.",
-            flush=True,
+        logger.warning(
+            "Supabase pooler URLs usually require username 'postgres.<PROJECT_REF>'; "
+            "check DATABASE_URL in the deployment environment."
         )
 
     # PostgreSQL with connection pooling (sized safely for Supabase Session Pooler)
