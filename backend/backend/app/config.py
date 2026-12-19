@@ -37,7 +37,7 @@ class Settings(BaseSettings):
 
     @property
     def sqlalchemy_database_url(self) -> str:
-        url = self.DATABASE_URL.strip()
+        url = self.DATABASE_URL.strip().strip('"').strip("'").strip()
         if url.startswith("postgres://"):
             url = "postgresql+psycopg2://" + url[len("postgres://"):]
         elif url.startswith("postgresql://") and not url.startswith("postgresql+psycopg2://"):

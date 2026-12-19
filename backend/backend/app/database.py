@@ -26,16 +26,22 @@ def _get_engine():
             cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
         return eng
-    # Detect common Supabase pooler misconfiguration early for clearer logs
+    # Log sanitized target (never prints password) so deploy logs clearly show what Render parsed
     parsed = urlsplit(url)
     host = (parsed.hostname or "").lower()
+    raw_pw = parsed.password or ""
+    print(
+        f"[DB] Connecting -> scheme={parsed.scheme} user={parsed.username} "
+        f"host={parsed.hostname} port={parsed.port} db={parsed.path} "
+        f"query={parsed.query} raw_pw_len={len(raw_pw)} double_encoded={'%25' in raw_pw}",
+        flush=True,
+    )
     if host.endswith(".pooler.supabase.com") and parsed.username == "postgres":
-        logger.error(
-            "Invalid Supabase pooler DATABASE_URL: host '%s' requires username "
-            "'postgres.<PROJECT_REF>' instead of 'postgres'. Copy the Session "
-            "pooler URI from Supabase Dashboard -> Connect -> Session pooler "
-            "and URL-encode special characters in the password.",
-            host,
+        print(
+            f"[DB][ERROR] Supabase pooler host '{host}' requires username "
+            f"'postgres.<PROJECT_REF>' instead of 'postgres'. Update DATABASE_URL "
+            f"in your deployment Environment settings.",
+            flush=True,
         )
 
     # PostgreSQL with connection pooling (sized safely for Supabase Session Pooler)
